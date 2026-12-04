@@ -1,0 +1,16 @@
+:8080 {
+	root * /srv
+	encode gzip zstd
+
+	header {
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Embedder-Policy require-corp
+		Cross-Origin-Resource-Policy cross-origin
+	}
+
+	@wasm path *.wasm
+	header @wasm Content-Type application/wasm
+
+	try_files {path} /index.html
+	file_server
+}
