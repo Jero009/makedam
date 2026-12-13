@@ -52,9 +52,9 @@ func _on_physics_frame() -> void:
 		main.player.global_position = main.checkpoint_positions[1]
 	elif frame == 770:
 		_check("checkpoint 1 captured", main.next_checkpoint == 2)
-		# skip to final checkpoint, then place car on finish cell
+		# skip to final checkpoint, then place car on the finish cell
 		main.next_checkpoint = main.N_CHECKPOINTS
-		main.player.global_position = Vector2(main.loop_cells[3]) * 32.0 + Vector2(16, 16)
+		main.player.global_position = Vector2(main.loop_cells[0]) * 32.0 + Vector2(16, 16)
 	elif frame == 780:
 		_check("finish -> new lap, timer reset", main.next_checkpoint == 1 and main.lap_time < 1.0)
 		_check("best time saved", main.best_time > 0.0)

@@ -199,9 +199,10 @@ func _build_tileset_and_map() -> void:
 		var name := _tile_name_for(cell)
 		tilemap.set_cell(cell, source_ids[name], Vector2i.ZERO)
 		road_set[cell] = true
-	# finish line a few cells ahead of the loop start, START under the spawn
-	tilemap.set_cell(loop_cells[3], source_ids["finish"], Vector2i.ZERO)
-	tilemap.set_cell(loop_cells[0], source_ids["start"], Vector2i.ZERO)
+	# start/finish: FINISH sits under the grid position (crossing it again
+	# completes a lap), START marks the line the timed lap begins at
+	tilemap.set_cell(loop_cells[0], source_ids["finish"], Vector2i.ZERO)
+	tilemap.set_cell(loop_cells[3], source_ids["start"], Vector2i.ZERO)
 	# widen every corner into its inner wedge so bends drive big and open.
 	# Each wedge gets a fill tile with dithered grass strips on whichever of
 	# its sides face grass, so fills fade out gradually like the straights.
@@ -372,7 +373,7 @@ func _on_checkpoint_reached(index: int) -> void:
 
 func _check_finish() -> void:
 	var cell := Vector2i((player.global_position / TILE).floor())
-	if next_checkpoint == N_CHECKPOINTS and cell == loop_cells[3]:
+	if next_checkpoint == N_CHECKPOINTS and cell == loop_cells[0]:
 		var t := lap_time
 		if best_time == 0.0 or t < best_time:
 			best_time = t

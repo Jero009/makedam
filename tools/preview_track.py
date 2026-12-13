@@ -125,8 +125,8 @@ def main():
         s = int((apex[0], apex[1] + 1) not in road_all)
         w = int((apex[0] - 1, apex[1]) not in road_all)
         out.paste(sprite("fill-%d%d%d%d.png" % (n, e, s, w)), (apex[0] * TILE, apex[1] * TILE))
-    out.paste(sprite("finish-tile.png"), (cells[3][0] * TILE, cells[3][1] * TILE))
-    out.paste(sprite("start-title.png"), (cells[0][0] * TILE, cells[0][1] * TILE))
+    out.paste(sprite("finish-tile.png"), (cells[0][0] * TILE, cells[0][1] * TILE))
+    out.paste(sprite("start-title.png"), (cells[3][0] * TILE, cells[3][1] * TILE))
 
     # haybale arcs around every bend, jittered like _place_turn_hay
     hay = sprite("haybale-1.png")
