@@ -183,14 +183,7 @@ func _build_tileset_and_map() -> void:
 		ts.add_source(src, idx)
 		source_ids[name] = idx
 		idx += 1
-	# start/finish sit on the horizontal top straight: a transposed variant
-	# turns their vertical road art into a gate cutting across the road
-	var gate_alt := {}
-	for gate in ["finish", "start"]:
-		var src: TileSetAtlasSource = ts.get_source(source_ids[gate])
-		var alt := src.create_alternative_tile(Vector2i.ZERO)
-		src.get_tile_data(Vector2i.ZERO, alt).transpose = true
-		gate_alt[gate] = alt
+	# start/finish art is drawn for the horizontal top straight directly
 	tilemap.tile_set = ts
 	add_child(tilemap)
 
@@ -205,8 +198,8 @@ func _build_tileset_and_map() -> void:
 		tilemap.set_cell(cell, source_ids[name], Vector2i.ZERO)
 		road_set[cell] = true
 	# finish line a few cells ahead of the loop start, START under the spawn
-	tilemap.set_cell(loop_cells[3], source_ids["finish"], Vector2i.ZERO, gate_alt["finish"])
-	tilemap.set_cell(loop_cells[0], source_ids["start"], Vector2i.ZERO, gate_alt["start"])
+	tilemap.set_cell(loop_cells[3], source_ids["finish"], Vector2i.ZERO)
+	tilemap.set_cell(loop_cells[0], source_ids["start"], Vector2i.ZERO)
 	# widen every corner into its inner wedge so bends drive big and open.
 	# Tile choice depends on the finished road set: solid makadam for wedges
 	# enclosed by road (notch interiors), a makadam nub toward the corner for
