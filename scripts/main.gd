@@ -6,22 +6,42 @@ const TILE := 32
 const SAVE_PATH := "user://best_time.cfg"
 
 # Track loop corners (tile coords, inclusive segments, closed loop).
+# Layout: long start straight, tight chicane notch on the right side, long
+# bottom straight, technical S-section and a hairpin on the left side.
 const LOOP_CORNERS: Array[Vector2i] = [
-	Vector2i(5, 3), Vector2i(19, 3), Vector2i(19, 8),
-	Vector2i(11, 8), Vector2i(11, 13), Vector2i(19, 13),
-	Vector2i(19, 16), Vector2i(5, 16), Vector2i(5, 3),
+	Vector2i(6, 2), Vector2i(22, 2),
+	Vector2i(22, 4), Vector2i(19, 4), Vector2i(19, 7),
+	Vector2i(22, 7), Vector2i(22, 12), Vector2i(13, 12),
+	Vector2i(13, 9), Vector2i(10, 9), Vector2i(10, 14),
+	Vector2i(4, 14), Vector2i(4, 9),
+	Vector2i(6, 9), Vector2i(6, 7), Vector2i(4, 7),
+	Vector2i(4, 2), Vector2i(6, 2),
 ]
 const N_CHECKPOINTS := 6
-# Decor: kind -> cells ("tree", "rock", "hay"). All on grass, all solid.
+# Decor: kind -> cells ("tree", "rock", "hay", "hay2"). All on grass, all solid.
 const DECOR := {
-	"tree": [Vector2i(3, 1), Vector2i(8, 1), Vector2i(14, 1), Vector2i(22, 3),
-			 Vector2i(22, 10), Vector2i(2, 8), Vector2i(2, 14), Vector2i(9, 18),
-			 Vector2i(14, 18), Vector2i(2, 5), Vector2i(23, 6), Vector2i(8, 6)],
-	"rock": [Vector2i(14, 5), Vector2i(6, 10), Vector2i(16, 15)],
-	"hay": [Vector2i(13, 10), Vector2i(4, 7)],
+	"tree": [Vector2i(2, 1), Vector2i(7, 1), Vector2i(13, 1), Vector2i(18, 1),
+			 Vector2i(24, 2), Vector2i(24, 6), Vector2i(24, 10), Vector2i(24, 16),
+			 Vector2i(2, 6), Vector2i(1, 12), Vector2i(2, 17), Vector2i(9, 18),
+			 Vector2i(15, 18), Vector2i(21, 17), Vector2i(12, 15), Vector2i(7, 10),
+			 Vector2i(16, 6), Vector2i(17, 10), Vector2i(8, 3), Vector2i(15, 15)],
+	"rock": [Vector2i(11, 5), Vector2i(16, 13), Vector2i(6, 17), Vector2i(1, 8)],
+	"hay": [Vector2i(15, 10), Vector2i(2, 7), Vector2i(16, 16)],
+	"hay2": [Vector2i(19, 15), Vector2i(5, 4)],
 }
-# Sand patch cells (off-track, slows the car).
-const SAND_CELLS := [Vector2i(8, 14), Vector2i(9, 14), Vector2i(8, 15), Vector2i(9, 15)]
+# Sand cells (off-track, slows the car): an infield patch and a runoff trap
+# outside the bottom-right corner.
+const SAND_CELLS := [Vector2i(14, 4), Vector2i(15, 4), Vector2i(13, 5), Vector2i(14, 5),
+					 Vector2i(15, 5), Vector2i(14, 6),
+					 Vector2i(23, 13), Vector2i(24, 13), Vector2i(23, 14), Vector2i(24, 14)]
+# Haybale spot on the outer grass corner of each bend, px within the tile
+# (keyed by corner tile name; outer corner is opposite the road band).
+const CORNER_OUTER := {
+	"road-corner-ws": Vector2(27, 5),    # road west+south, grass outer NE
+	"road-corner-es": Vector2(5, 5),     # road east+south, grass outer NW
+	"road-corner-wn": Vector2(27, 27),   # road west+north, grass outer SE
+	"road-corner-en": Vector2(5, 27),    # road east+north, grass outer SW
+}
 
 var loop_cells: Array[Vector2i] = []
 var road_set := {}
@@ -29,31 +49,54 @@ var tilemap: TileMapLayer
 var player: CharacterBody2D
 var sfx: AudioStreamPlayer
 var lap_label: Label
+var speed_label: Label
+var countdown_label: Label
+var toast_label: Label
+var menu_best_label: Label
+var hud_layer: CanvasLayer
+var menu_layer: CanvasLayer
+var pause_layer: CanvasLayer
 
 var lap_time := 0.0
 var best_time := 0.0
 var next_checkpoint := 0
 var checkpoint_positions: Array[Vector2] = []
+var checkpoint_flags: Array[Sprite2D] = []
+var racing := false          # true once the start countdown finished
+var countdown := 0.0         # >0 counts down to the start; shows GO! until -0.8
+var toast_time := 0.0
+var hay_turn_count := 0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # keep handling Esc while paused
 	_setup_input()
 	_build_loop()
 	_build_tileset_and_map()
 	_spawn_decor()
+	_place_turn_hay()
 	_place_checkpoints()
 	_spawn_player()
-	_build_hud()
+	_build_ui()
 	_load_best()
 	next_checkpoint = 1  # race starts with checkpoint 1 armed
 	sfx = AudioStreamPlayer.new()
 	add_child(sfx)
+	_show_menu()
 
 
 func _process(delta: float) -> void:
-	lap_time += delta
+	if Input.is_action_just_pressed("pause") and not menu_layer.visible:
+		_toggle_pause()
+	if get_tree().paused:
+		return
+	if racing:
+		lap_time += delta
+	if toast_time > 0.0:
+		toast_time -= delta
+		toast_label.visible = toast_time > 0.0
 	_update_hud()
-	if Input.is_action_just_pressed("restart"):
+	if Input.is_action_just_pressed("restart") and racing and countdown <= 0.0:
 		_restart()
 	player.surface = _surface_at(player.global_position)
 
@@ -70,8 +113,6 @@ func _build_loop() -> void:
 			if not c in loop_cells:
 				loop_cells.append(c)
 			c += step
-	if not loop_cells[0] in loop_cells:
-		pass
 	if loop_cells.back() != loop_cells[0]:
 		loop_cells.append(loop_cells[0])
 
@@ -103,6 +144,7 @@ func _build_tileset_and_map() -> void:
 		"road-corner-wn": "res://assets/road-corner-wn.png",
 		"road-corner-en": "res://assets/road-corner-en.png",
 		"finish": "res://assets/finish-tile.png",
+		"start": "res://assets/start-title.png",
 		"grass-1": "res://assets/grass-1.png",
 		"grass-2": "res://assets/grass-2.png",
 		"sand": "res://assets/sand.png",
@@ -116,28 +158,37 @@ func _build_tileset_and_map() -> void:
 		ts.add_source(src, idx)
 		source_ids[name] = idx
 		idx += 1
+	# start/finish sit on the horizontal top straight: a transposed variant
+	# turns their vertical road art into a gate cutting across the road
+	var gate_alt := {}
+	for gate in ["finish", "start"]:
+		var src: TileSetAtlasSource = ts.get_source(source_ids[gate])
+		var alt := src.create_alternative_tile(Vector2i.ZERO)
+		src.get_tile_data(Vector2i.ZERO, alt).transpose = true
+		gate_alt[gate] = alt
 	tilemap.tile_set = ts
 	add_child(tilemap)
 
-	# grass/sand everywhere under the track
+	# grass/sand everywhere under the track (hashed pick avoids visible stripes)
 	for y in range(20):
 		for x in range(26):
-			var name := "sand" if Vector2i(x, y) in SAND_CELLS else ("grass-2" if (x + y) % 7 == 0 else "grass-1")
+			var name := "sand" if Vector2i(x, y) in SAND_CELLS else ("grass-2" if (x * 928371 + y * 123457) % 100 < 14 else "grass-1")
 			tilemap.set_cell(Vector2i(x, y), source_ids[name], Vector2i.ZERO)
 	# track tiles
 	for cell in loop_cells:
 		var name := _tile_name_for(cell)
 		tilemap.set_cell(cell, source_ids[name], Vector2i.ZERO)
 		road_set[cell] = true
-	# finish line replaces the first straight cell after the loop start
-	var finish_cell := loop_cells[3]
-	tilemap.set_cell(finish_cell, source_ids["finish"], Vector2i.ZERO)
+	# finish line a few cells ahead of the loop start, START under the spawn
+	tilemap.set_cell(loop_cells[3], source_ids["finish"], Vector2i.ZERO, gate_alt["finish"])
+	tilemap.set_cell(loop_cells[0], source_ids["start"], Vector2i.ZERO, gate_alt["start"])
 
 
 func _spawn_decor() -> void:
 	var textures := {"tree": "res://assets/tree-1.png", "tree2": "res://assets/tree-2.png",
-					 "rock": "res://assets/rock.png", "hay": "res://assets/haybale-1.png"}
-	var radii := {"tree": 10.0, "rock": 8.0, "hay": 9.0}
+					"rock": "res://assets/rock.png", "hay": "res://assets/haybale-1.png",
+					"hay2": "res://assets/hay-shquere-1.png"}
+	var radii := {"tree": 10.0, "rock": 8.0, "hay": 9.0, "hay2": 10.0}
 	var i := 0
 	for kind in DECOR:
 		for cell in DECOR[kind]:
@@ -156,6 +207,27 @@ func _spawn_decor() -> void:
 			i += 1
 
 
+func _place_turn_hay() -> void:
+	# One haybale hugging the outer grass corner of every bend.
+	var tex := load("res://assets/haybale-1.png")
+	for cell in loop_cells:
+		var name: String = _tile_name_for(cell)
+		if not CORNER_OUTER.has(name):
+			continue
+		var body := StaticBody2D.new()
+		body.position = Vector2(cell) * TILE + CORNER_OUTER[name]
+		var spr := Sprite2D.new()
+		spr.texture = tex
+		body.add_child(spr)
+		var shape := CollisionShape2D.new()
+		var circle := CircleShape2D.new()
+		circle.radius = 9.0
+		shape.shape = circle
+		body.add_child(shape)
+		add_child(body)
+		hay_turn_count += 1
+
+
 # ------------------------------------------------------------------- racing
 
 func _place_checkpoints() -> void:
@@ -169,6 +241,7 @@ func _place_checkpoints() -> void:
 		flag.texture = load("res://assets/checkpoint.png")
 		flag.position = checkpoint_positions[i] + Vector2(0, -12)
 		add_child(flag)
+		checkpoint_flags.append(flag)
 
 
 func _spawn_player() -> void:
@@ -193,6 +266,7 @@ func _spawn_player() -> void:
 	# keep the car off the trees/rocks/hay
 	player.collision_layer = 1
 	player.collision_mask = 1
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE  # freeze the car on pause
 	add_child(player)
 	cam.make_current()
 
@@ -224,9 +298,13 @@ func _on_checkpoint_reached(index: int) -> void:
 func _check_finish() -> void:
 	var cell := Vector2i((player.global_position / TILE).floor())
 	if next_checkpoint == N_CHECKPOINTS and cell == loop_cells[3]:
-		if best_time == 0.0 or lap_time < best_time:
-			best_time = lap_time
+		var t := lap_time
+		if best_time == 0.0 or t < best_time:
+			best_time = t
 			_save_best()
+			_toast("NEW BEST %s!" % _fmt(t))
+		else:
+			_toast("LAP %s" % _fmt(t))
 		sfx.stream = load("res://assets/sfx/lap_done.wav")
 		sfx.play()
 		next_checkpoint = 1
@@ -240,7 +318,22 @@ func _restart() -> void:
 	lap_time = 0.0
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if get_tree().paused:
+		return
+	if countdown > -0.8:  # ticks to 0, then shows GO! for a moment
+		countdown -= delta
+		if countdown > 0.0:
+			countdown_label.text = str(mini(int(ceil(countdown)), 3))
+		else:
+			countdown_label.text = "GO!"
+			if not racing:
+				racing = true
+				player.input_enabled = true
+		if countdown <= -0.8:
+			countdown_label.visible = false
+	if not racing:
+		return
 	# sequential checkpoints by distance (small map, exact enough)
 	if next_checkpoint > 0 and next_checkpoint < N_CHECKPOINTS:
 		if player.global_position.distance_to(checkpoint_positions[next_checkpoint]) < 24.0:
@@ -248,20 +341,192 @@ func _physics_process(_delta: float) -> void:
 	_check_finish()
 
 
-# ---------------------------------------------------------------------- hud
+# ----------------------------------------------------------------------- ui
 
-func _build_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	lap_label = Label.new()
+func _build_ui() -> void:
+	_build_hud_labels()
+	_build_menu()
+	_build_pause()
+
+
+func _build_hud_labels() -> void:
+	hud_layer = CanvasLayer.new()
+	hud_layer.layer = 5
+	hud_layer.visible = false
+	add_child(hud_layer)
+	lap_label = _make_label(14)
 	lap_label.position = Vector2(8, 4)
-	lap_label.add_theme_font_size_override("font_size", 12)
-	layer.add_child(lap_label)
+	hud_layer.add_child(lap_label)
+	speed_label = _make_label(14)
+	speed_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	speed_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	speed_label.position += Vector2(-8, 6)
+	hud_layer.add_child(speed_label)
+	# countdown and lap toast, stacked dead centre
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(center)
+	var stack := VBoxContainer.new()
+	center.add_child(stack)
+	countdown_label = _make_label(30)
+	countdown_label.add_theme_constant_override("outline_size", 8)
+	countdown_label.visible = false
+	stack.add_child(countdown_label)
+	toast_label = _make_label(18)
+	toast_label.visible = false
+	stack.add_child(toast_label)
+
+
+func _build_menu() -> void:
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 10
+	add_child(menu_layer)
+	_make_dim(menu_layer, 0.88)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.add_child(center)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(box)
+	var title := _make_label(40)
+	title.text = "MAKEDAM"
+	box.add_child(title)
+	box.add_child(_menu_sprites())
+	var start_btn := _menu_button("START", _start_race)
+	box.add_child(start_btn)
+	if not OS.has_feature("web"):
+		box.add_child(_menu_button("QUIT", func() -> void: get_tree().quit()))
+	menu_best_label = _make_label(12)
+	menu_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(menu_best_label)
+	var controls := _make_label(10)
+	controls.text = "WASD/arrows drive   SPACE handbrake   R restart   ESC pause"
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(controls)
+	start_btn.grab_focus()  # keyboard: Enter starts the race
+
+
+func _build_pause() -> void:
+	pause_layer = CanvasLayer.new()
+	pause_layer.layer = 9
+	pause_layer.visible = false
+	add_child(pause_layer)
+	_make_dim(pause_layer, 0.6)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_layer.add_child(center)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(box)
+	var title := _make_label(24)
+	title.text = "PAUSED"
+	box.add_child(title)
+	box.add_child(_menu_button("RESUME", _toggle_pause))
+	box.add_child(_menu_button("RESTART", func() -> void:
+		get_tree().paused = false
+		pause_layer.visible = false
+		_restart()))
+	box.add_child(_menu_button("MENU", _show_menu))
+	if not OS.has_feature("web"):
+		box.add_child(_menu_button("QUIT", func() -> void: get_tree().quit()))
+
+
+func _menu_sprites() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var specs := ["res://assets/tree-1.png", "res://assets/audi-red-top-detail.png",
+			"res://assets/tree-2.png"]
+	for path in specs:
+		var tr := TextureRect.new()
+		tr.texture = load(path)
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_SCALE
+		tr.custom_minimum_size = Vector2(32, 32) * 3.0
+		row.add_child(tr)
+	return row
+
+
+func _make_label(size: int) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 4)
+	return l
+
+
+func _menu_button(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", 16)
+	b.pressed.connect(cb)
+	return b
+
+
+func _make_dim(layer: CanvasLayer, alpha: float) -> ColorRect:
+	var dim := ColorRect.new()
+	dim.color = Color(0.04, 0.07, 0.03, alpha)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	return dim
+
+
+func _start_race() -> void:
+	menu_layer.visible = false
+	hud_layer.visible = true
+	player.reset_to(checkpoint_positions[0])
+	player.rotation = _heading_at(loop_cells[0])
+	player.input_enabled = false
+	racing = false
+	next_checkpoint = 1
+	lap_time = 0.0
+	countdown = 3.999
+	countdown_label.visible = true
+	countdown_label.text = "3"
+
+
+func _show_menu() -> void:
+	get_tree().paused = false
+	pause_layer.visible = false
+	hud_layer.visible = false
+	menu_layer.visible = true
+	racing = false
+	countdown = 0.0
+	countdown_label.visible = false
+	toast_label.visible = false
+	toast_time = 0.0
+	player.input_enabled = false
+	player.reset_to(checkpoint_positions[0])
+	player.rotation = _heading_at(loop_cells[0])
+	next_checkpoint = 1
+	lap_time = 0.0
+	menu_best_label.visible = best_time > 0.0
+	menu_best_label.text = "BEST LAP  %s" % _fmt(best_time)
+
+
+func _toggle_pause() -> void:
+	var p := not get_tree().paused
+	get_tree().paused = p
+	pause_layer.visible = p
+
+
+func _toast(text: String) -> void:
+	toast_label.text = text
+	toast_label.visible = true
+	toast_time = 2.5
 
 
 func _update_hud() -> void:
 	var best := ("  BEST %s" % _fmt(best_time)) if best_time > 0.0 else ""
 	lap_label.text = "LAP %s   CP %d/%d%s" % [_fmt(lap_time), next_checkpoint, N_CHECKPOINTS, best]
+	speed_label.text = "%d km/h" % int(player.velocity.length() * 0.6)
+	# mark the next checkpoint flag (FR2.2): active bright, others dimmed
+	for i in range(checkpoint_flags.size()):
+		checkpoint_flags[i].modulate = Color(1, 1, 1) if i + 1 == next_checkpoint else Color(0.45, 0.45, 0.45)
 
 
 func _fmt(t: float) -> String:
@@ -292,6 +557,7 @@ func _setup_input() -> void:
 		"steer_right": [KEY_D, KEY_RIGHT],
 		"handbrake": [KEY_SPACE],
 		"restart": [KEY_R],
+		"pause": [KEY_ESCAPE, KEY_P],
 	}
 	for action in bindings:
 		if not InputMap.has_action(action):

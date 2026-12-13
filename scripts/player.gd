@@ -19,6 +19,7 @@ const SURFACES := {
 }
 
 var surface := "road"
+var input_enabled := false   # main.gd enables input once the countdown ends
 var engine_audio: AudioStreamPlayer
 
 @onready var sprite: Sprite2D = $Sprite
@@ -40,9 +41,13 @@ func _physics_process(delta: float) -> void:
 	var max_speed: float = SURFACES[surface][0]
 	var grip_mult: float = SURFACES[surface][1]
 
-	var throttle := Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
-	var steer := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
-	var handbrake := Input.is_action_pressed("handbrake")
+	var throttle := 0.0
+	var steer := 0.0
+	var handbrake := false
+	if input_enabled:
+		throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
+		steer = Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
+		handbrake = Input.is_action_pressed("handbrake")
 
 	var forward := Vector2.UP.rotated(rotation)
 	var fwd_speed := velocity.dot(forward)
