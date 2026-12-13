@@ -10,6 +10,7 @@ on grass). Usage:
     python3 tools/preview_track.py [out.png]
 """
 import ast
+import math
 import os
 import re
 import sys
@@ -93,7 +94,8 @@ def main():
     corners = gd_const("LOOP_CORNERS")
     decor = gd_const("DECOR")
     sand = set(gd_const("SAND_CELLS"))
-    corner_outer = gd_const("CORNER_OUTER")
+    hay_arc = gd_const("HAY_ARC")
+    corner_inner = gd_const("CORNER_INNER")
     n_cp = gd_const("N_CHECKPOINTS")
     cells = build_loop(corners)
     cs = set(cells[:-1])
@@ -105,18 +107,39 @@ def main():
             out.paste(sprite(name + ".png"), (x * TILE, y * TILE))
     for cell in cells:
         out.paste(sprite(tile_name(cell, cs) + ".png"), (cell[0] * TILE, cell[1] * TILE))
+    # apex fill: widen every corner into its inner wedge
+    for cell in cells[:-1]:
+        name = tile_name(cell, cs)
+        if name in corner_inner:
+            dx, dy = corner_inner[name]
+            apex = (cell[0] + dx, cell[1] + dy)
+            if apex in cs:
+                out.paste(sprite("apex-full.png"), (apex[0] * TILE, apex[1] * TILE))
+            else:
+                suffix = name.split("-")[-1]
+                out.paste(sprite("apex-" + suffix + ".png"), (apex[0] * TILE, apex[1] * TILE))
     out.paste(sprite("finish-tile.png"), (cells[3][0] * TILE, cells[3][1] * TILE))
     out.paste(sprite("start-title.png"), (cells[0][0] * TILE, cells[0][1] * TILE))
 
-    # haybales on the outer grass corner of every bend
+    # haybale arcs around every bend, jittered like _place_turn_hay
     hay = sprite("haybale-1.png")
     hay_count = 0
     for cell in cells[:-1]:
         name = tile_name(cell, cs)
-        if name in corner_outer:
-            ox, oy = corner_outer[name]
-            paste_center(out, hay, cell[0] * TILE + ox, cell[1] * TILE + oy)
-            hay_count += 1
+        if name in hay_arc:
+            arc = hay_arc[name]
+            ix, iy = arc["inner"]
+            cx = cell[0] * TILE + ix
+            cy = cell[1] * TILE + iy
+            a0, a1 = arc["a0"], arc["a1"]
+            for k in range(3):
+                t = 0.12 + 0.76 * (k / 2.0)
+                ang = math.radians(a0 + (a1 - a0) * t)
+                h = int(abs(cell[0] * 73856093 + cell[1] * 19349663 + k * 83492791)) % 49
+                jx = h % 7 - 3
+                jy = h // 7 % 7 - 3
+                paste_center(out, hay, cx + math.cos(ang) * 26 + jx, cy + math.sin(ang) * 26 + jy)
+                hay_count += 1
     print("haybales on turns:", hay_count)
 
     # decor, same order/alternation as _spawn_decor (trees alternate via i % 3)

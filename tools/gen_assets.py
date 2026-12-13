@@ -224,6 +224,51 @@ def gen_sfx():
 
 
 
+def gen_apex():
+    """Apex filler tiles: makadam that widens a corner into its inner wedge.
+
+    Apex tile for corner type X sits one tile toward the bend's inside and
+    is mostly makadam, with grass surviving only in the far outer corner as
+    a rounded, dithered quarter-disc. apex-full is solid makadam for wedges
+    claimed by two corners (hairpin interior).
+    """
+    random.seed(23)  # keep the other generators' sequences untouched
+
+    def speckle():
+        return random.choice(GRAYS[:5]) if random.random() < 0.3 else GRAYS[2]
+
+    def tile(far_center):
+        im = Image.new("RGB", (TILE, TILE))
+        px = im.load()
+        for y in range(TILE):
+            for x in range(TILE):
+                d = math.hypot(x - far_center[0], y - far_center[1]) + random.uniform(-0.7, 0.7)
+                if d < 14.5 or (d < 16.5 and (x + y) % 2 == 0):
+                    px[x, y] = speckled_grass()
+                else:
+                    px[x, y] = speckle()
+        return im
+
+    def speckled_grass():
+        return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
+
+    corners = {
+        "apex-es": (TILE, TILE),   # road quadrant NW (far grass SE)
+        "apex-ws": (0, TILE),      # road NE
+        "apex-wn": (0, 0),         # road SE
+        "apex-en": (TILE, 0),      # road SW
+    }
+    for name, far in corners.items():
+        save(tile(far), name + ".png")
+
+    full = Image.new("RGB", (TILE, TILE))
+    px = full.load()
+    for y in range(TILE):
+        for x in range(TILE):
+            px[x, y] = speckle()
+    save(full, "apex-full.png")
+
+
 def gen_horizontal_road():
     im = Image.open(os.path.join(ASSETS, "road-straight.png")).convert("RGB")
     save(im.transpose(Image.ROTATE_90), "road-straight-h.png")
@@ -237,4 +282,5 @@ if __name__ == "__main__":
     gen_checkpoint()
     gen_sfx()
     gen_horizontal_road()
+    gen_apex()
     print("done — start/finish left for hand-drawing")

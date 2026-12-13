@@ -40,13 +40,21 @@ const DECOR := {
 const SAND_CELLS := [Vector2i(14, 4), Vector2i(15, 4), Vector2i(13, 5), Vector2i(14, 5),
 					 Vector2i(15, 5), Vector2i(14, 6),
 					 Vector2i(23, 13), Vector2i(24, 13), Vector2i(23, 14), Vector2i(24, 14)]
-# Haybale spot on the outer grass corner of each bend, px within the tile
-# (keyed by corner tile name; outer corner is opposite the road band).
-const CORNER_OUTER := {
-	"road-corner-ws": Vector2(27, 5),    # road west+south, grass outer NE
-	"road-corner-es": Vector2(5, 5),     # road east+south, grass outer NW
-	"road-corner-wn": Vector2(27, 27),   # road west+north, grass outer SE
-	"road-corner-en": Vector2(5, 27),    # road east+north, grass outer SW
+# Haybale arc per corner type: three bales swept around the bend's outer
+# rim, from the inner corner point (tile-local px) between angles a0/a1
+# (degrees; screen coords, 0 = east, 90 = south).
+const HAY_ARC := {
+	"road-corner-es": {"inner": Vector2(26, 26), "a0": -90.0, "a1": -180.0},
+	"road-corner-ws": {"inner": Vector2(6, 26), "a0": -90.0, "a1": 0.0},
+	"road-corner-wn": {"inner": Vector2(6, 6), "a0": 90.0, "a1": 0.0},
+	"road-corner-en": {"inner": Vector2(26, 6), "a0": 90.0, "a1": 180.0},
+}
+# Inner-wedge direction per corner type: the apex tile that widens the bend.
+const CORNER_INNER := {
+	"road-corner-es": Vector2i(1, 1),
+	"road-corner-ws": Vector2i(-1, 1),
+	"road-corner-wn": Vector2i(-1, -1),
+	"road-corner-en": Vector2i(1, -1),
 }
 
 var loop_cells: Array[Vector2i] = []
@@ -153,6 +161,11 @@ func _build_tileset_and_map() -> void:
 		"road-corner-en": "res://assets/road-corner-en.png",
 		"finish": "res://assets/finish-tile.png",
 		"start": "res://assets/start-title.png",
+		"apex-es": "res://assets/apex-es.png",
+		"apex-ws": "res://assets/apex-ws.png",
+		"apex-wn": "res://assets/apex-wn.png",
+		"apex-en": "res://assets/apex-en.png",
+		"apex-full": "res://assets/apex-full.png",
 		"grass-1": "res://assets/grass-1.png",
 		"grass-2": "res://assets/grass-2.png",
 		"sand": "res://assets/sand.png",
@@ -190,6 +203,17 @@ func _build_tileset_and_map() -> void:
 	# finish line a few cells ahead of the loop start, START under the spawn
 	tilemap.set_cell(loop_cells[3], source_ids["finish"], Vector2i.ZERO, gate_alt["finish"])
 	tilemap.set_cell(loop_cells[0], source_ids["start"], Vector2i.ZERO, gate_alt["start"])
+	# widen every corner into its inner wedge so bends drive big and open
+	for cell in loop_cells:
+		var name := _tile_name_for(cell)
+		if not CORNER_INNER.has(name):
+			continue
+		var apex: Vector2i = cell + CORNER_INNER[name]
+		if road_set.has(apex):  # wedge claimed by two corners (hairpin middle)
+			tilemap.set_cell(apex, source_ids["apex-full"], Vector2i.ZERO)
+		else:
+			tilemap.set_cell(apex, source_ids["apex-" + name.substr(12)], Vector2i.ZERO)
+		road_set[apex] = true
 
 
 func _spawn_decor() -> void:
@@ -220,24 +244,33 @@ func _spawn_decor() -> void:
 
 
 func _place_turn_hay() -> void:
-	# One haybale hugging the outer grass corner of every bend.
+	# Three haybales swept around the outer rim of every bend; a cell-hash
+	# jitter keeps the lines natural instead of grid-rigid (deterministic).
 	var tex := load("res://assets/haybale-1.png")
 	for cell in loop_cells:
 		var name: String = _tile_name_for(cell)
-		if not CORNER_OUTER.has(name):
+		if not HAY_ARC.has(name):
 			continue
-		var body := StaticBody2D.new()
-		body.position = Vector2(cell) * TILE + CORNER_OUTER[name]
-		var spr := Sprite2D.new()
-		spr.texture = tex
-		body.add_child(spr)
-		var shape := CollisionShape2D.new()
-		var circle := CircleShape2D.new()
-		circle.radius = 9.0
-		shape.shape = circle
-		body.add_child(shape)
-		add_child(body)
-		hay_turn_count += 1
+		var arc: Dictionary = HAY_ARC[name]
+		var inner: Vector2 = arc["inner"]
+		var center: Vector2 = Vector2(cell) * TILE + inner
+		for k in 3:
+			var t := 0.12 + 0.76 * (float(k) / 2.0)
+			var ang := deg_to_rad(lerpf(arc["a0"], arc["a1"], t))
+			var h := int(abs(cell.x * 73856093 + cell.y * 19349663 + k * 83492791)) % 49
+			var jitter := Vector2(float(h % 7) - 3.0, float((h / 7) % 7) - 3.0)
+			var body := StaticBody2D.new()
+			body.position = center + Vector2.from_angle(ang) * 26.0 + jitter
+			var spr := Sprite2D.new()
+			spr.texture = tex
+			body.add_child(spr)
+			var shape := CollisionShape2D.new()
+			var circle := CircleShape2D.new()
+			circle.radius = 9.0
+			shape.shape = circle
+			body.add_child(shape)
+			add_child(body)
+			hay_turn_count += 1
 
 
 # ------------------------------------------------------------------- racing
@@ -348,7 +381,7 @@ func _physics_process(delta: float) -> void:
 		return
 	# sequential checkpoints by distance (small map, exact enough)
 	if next_checkpoint > 0 and next_checkpoint < N_CHECKPOINTS:
-		if player.global_position.distance_to(checkpoint_positions[next_checkpoint]) < 24.0:
+		if player.global_position.distance_to(checkpoint_positions[next_checkpoint]) < 40.0:
 			_on_checkpoint_reached(next_checkpoint)
 	_check_finish()
 
