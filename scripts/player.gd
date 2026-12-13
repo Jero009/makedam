@@ -75,6 +75,13 @@ func _physics_process(delta: float) -> void:
 	velocity = forward * fwd_speed + forward.orthogonal() * lat_speed
 	move_and_slide()
 
+	# shove pushable hay bales aside instead of stopping dead on them
+	for i in get_slide_collision_count():
+		var bale := get_slide_collision(i).get_collider() as RigidBody2D
+		if bale:
+			bale.apply_central_impulse(-get_slide_collision(i).get_normal() \
+					* clampf(velocity.length(), 30.0, 140.0) * 0.18)
+
 	# engine pitch follows speed
 	var pitch := ENGINE_MIN_PITCH + 0.9 * clampf(velocity.length() / max_speed, 0.0, 1.0)
 	engine_audio.pitch_scale = pitch

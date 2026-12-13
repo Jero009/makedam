@@ -166,6 +166,10 @@ func _build_tileset_and_map() -> void:
 		"apex-wn": "res://assets/apex-wn.png",
 		"apex-en": "res://assets/apex-en.png",
 		"apex-full": "res://assets/apex-full.png",
+		"nub-es": "res://assets/nub-es.png",
+		"nub-ws": "res://assets/nub-ws.png",
+		"nub-wn": "res://assets/nub-wn.png",
+		"nub-en": "res://assets/nub-en.png",
 		"grass-1": "res://assets/grass-1.png",
 		"grass-2": "res://assets/grass-2.png",
 		"sand": "res://assets/sand.png",
@@ -203,17 +207,34 @@ func _build_tileset_and_map() -> void:
 	# finish line a few cells ahead of the loop start, START under the spawn
 	tilemap.set_cell(loop_cells[3], source_ids["finish"], Vector2i.ZERO, gate_alt["finish"])
 	tilemap.set_cell(loop_cells[0], source_ids["start"], Vector2i.ZERO, gate_alt["start"])
-	# widen every corner into its inner wedge so bends drive big and open
+	# widen every corner into its inner wedge so bends drive big and open.
+	# Tile choice depends on the finished road set: solid makadam for wedges
+	# enclosed by road (notch interiors), a makadam nub toward the corner for
+	# wedges still grass on two sides (hairpin entries), otherwise the apex
+	# tile with its grass corner on the open side.
+	var apex_claims := {}
 	for cell in loop_cells:
 		var name := _tile_name_for(cell)
-		if not CORNER_INNER.has(name):
-			continue
-		var apex: Vector2i = cell + CORNER_INNER[name]
-		if road_set.has(apex):  # wedge claimed by two corners (hairpin middle)
-			tilemap.set_cell(apex, source_ids["apex-full"], Vector2i.ZERO)
-		else:
-			tilemap.set_cell(apex, source_ids["apex-" + name.substr(12)], Vector2i.ZERO)
+		if CORNER_INNER.has(name):
+			var apex: Vector2i = cell + CORNER_INNER[name]
+			if not apex_claims.has(apex):
+				apex_claims[apex] = name.substr(12)
+	for apex: Vector2i in apex_claims:
 		road_set[apex] = true
+	for apex: Vector2i in apex_claims:
+		var suffix: String = apex_claims[apex]
+		var n := road_set.has(apex + Vector2i(0, -1))
+		var e := road_set.has(apex + Vector2i(1, 0))
+		var s := road_set.has(apex + Vector2i(0, 1))
+		var w := road_set.has(apex + Vector2i(-1, 0))
+		var grass_quads := int(not n and not e) + int(not e and not s) \
+				+ int(not s and not w) + int(not w and not n)
+		var key := "apex-full"
+		if grass_quads == 1:
+			key = "apex-" + suffix
+		elif grass_quads >= 2:
+			key = "nub-" + suffix
+		tilemap.set_cell(apex, source_ids[key], Vector2i.ZERO)
 
 
 func _spawn_decor() -> void:
@@ -232,7 +253,15 @@ func _spawn_decor() -> void:
 			spr.texture = load(textures[tex_name])
 			add_child(spr)
 			if radii[kind] > 0.0:  # radius 0 = decoration only, no collision
-				var body := StaticBody2D.new()
+				var body: PhysicsBody2D
+				if kind == "hay" or kind == "hay2":
+					body = RigidBody2D.new()  # pushable: forgiving, not a wall
+					body.mass = 0.25
+					body.gravity_scale = 0.0
+					body.linear_damp = 5.0
+					body.process_mode = Node.PROCESS_MODE_PAUSABLE
+				else:
+					body = StaticBody2D.new()
 				body.position = spr.position
 				var shape := CollisionShape2D.new()
 				var circle := CircleShape2D.new()
@@ -259,14 +288,18 @@ func _place_turn_hay() -> void:
 			var ang := deg_to_rad(lerpf(arc["a0"], arc["a1"], t))
 			var h := int(abs(cell.x * 73856093 + cell.y * 19349663 + k * 83492791)) % 49
 			var jitter := Vector2(float(h % 7) - 3.0, float((h / 7) % 7) - 3.0)
-			var body := StaticBody2D.new()
+			var body := RigidBody2D.new()  # pushable: forgiving, not a wall
+			body.mass = 0.25
+			body.gravity_scale = 0.0
+			body.linear_damp = 5.0
+			body.process_mode = Node.PROCESS_MODE_PAUSABLE
 			body.position = center + Vector2.from_angle(ang) * 26.0 + jitter
 			var spr := Sprite2D.new()
 			spr.texture = tex
 			body.add_child(spr)
 			var shape := CollisionShape2D.new()
 			var circle := CircleShape2D.new()
-			circle.radius = 9.0
+			circle.radius = 7.0
 			shape.shape = circle
 			body.add_child(shape)
 			add_child(body)

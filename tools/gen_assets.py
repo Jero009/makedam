@@ -225,47 +225,51 @@ def gen_sfx():
 
 
 def gen_apex():
-    """Apex filler tiles: makadam that widens a corner into its inner wedge.
+    """Filler tiles for widened corners, textured from the road tiles so
+    fills blend into the band.
 
-    Apex tile for corner type X sits one tile toward the bend's inside and
-    is mostly makadam, with grass surviving only in the far outer corner as
-    a rounded, dithered quarter-disc. apex-full is solid makadam for wedges
-    claimed by two corners (hairpin interior).
+    apex-<c>: makadam with a rounded dithered grass quarter-disc in the far
+    corner (for wedges bordering grass on one side). nub-<c>: the inverse,
+    a makadam quarter-disc toward the corner (for wedges still grass on two
+    sides, e.g. hairpin entries). apex-full: solid makadam for wedges fully
+    enclosed by road (notch interiors).
     """
     random.seed(23)  # keep the other generators' sequences untouched
 
-    def speckle():
-        return random.choice(GRAYS[:5]) if random.random() < 0.3 else GRAYS[2]
+    vroad = Image.open(os.path.join(ASSETS, "road-straight.png")).convert("RGB")
+    hroad = vroad.transpose(Image.ROTATE_90)
+    vp, hp = vroad.load(), hroad.load()
 
-    def tile(far_center):
+    def road_px():
+        src = vp if random.random() < 0.5 else hp
+        return src[random.randrange(TILE), random.randrange(TILE)]
+
+    def grass_px():
+        return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
+
+    def disc_tile(disc_center, disc_grass):
         im = Image.new("RGB", (TILE, TILE))
         px = im.load()
         for y in range(TILE):
             for x in range(TILE):
-                d = math.hypot(x - far_center[0], y - far_center[1]) + random.uniform(-0.7, 0.7)
-                if d < 14.5 or (d < 16.5 and (x + y) % 2 == 0):
-                    px[x, y] = speckled_grass()
+                d = math.hypot(x - disc_center[0], y - disc_center[1]) + random.uniform(-0.7, 0.7)
+                near = d < 14.5 or (d < 16.5 and (x + y) % 2 == 0)
+                if near:
+                    px[x, y] = grass_px() if disc_grass else road_px()
                 else:
-                    px[x, y] = speckle()
+                    px[x, y] = road_px() if disc_grass else grass_px()
         return im
 
-    def speckled_grass():
-        return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
-
-    corners = {
-        "apex-es": (TILE, TILE),   # road quadrant NW (far grass SE)
-        "apex-ws": (0, TILE),      # road NE
-        "apex-wn": (0, 0),         # road SE
-        "apex-en": (TILE, 0),      # road SW
-    }
-    for name, far in corners.items():
-        save(tile(far), name + ".png")
+    centers = {"es": (TILE, TILE), "ws": (0, TILE), "wn": (0, 0), "en": (TILE, 0)}
+    for suffix, far in centers.items():
+        save(disc_tile(far, True), "apex-" + suffix + ".png")
+        save(disc_tile(far, False), "nub-" + suffix + ".png")
 
     full = Image.new("RGB", (TILE, TILE))
     px = full.load()
     for y in range(TILE):
         for x in range(TILE):
-            px[x, y] = speckle()
+            px[x, y] = road_px()
     save(full, "apex-full.png")
 
 
