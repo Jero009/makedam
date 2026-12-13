@@ -104,32 +104,27 @@ def main():
     for y in range(GRID_H):
         for x in range(GRID_W):
             name = "sand" if (x, y) in sand else ("grass-2" if (x * 928371 + y * 123457) % 100 < 14 else "grass-1")
+            if x <= 1 or y <= 1 or x >= 24 or y >= 18:
+                name = "forest-1" if (x * 7 + y * 13) % 2 == 0 else "forest-2"
             out.paste(sprite(name + ".png"), (x * TILE, y * TILE))
     for cell in cells:
         out.paste(sprite(tile_name(cell, cs) + ".png"), (cell[0] * TILE, cell[1] * TILE))
-    # apex fill: widen every corner into its inner wedge, tile chosen from
-    # the finished road set exactly like main.gd
+    # apex fill: widen every corner into its inner wedge, fill tile chosen
+    # from the finished road set exactly like main.gd (grass-side strips)
     apex_claims = {}
     for cell in cells[:-1]:
         name = tile_name(cell, cs)
         if name in corner_inner:
             dx, dy = corner_inner[name]
             apex = (cell[0] + dx, cell[1] + dy)
-            apex_claims.setdefault(apex, name.split("-")[-1])
+            apex_claims.setdefault(apex, True)
     road_all = cs | set(apex_claims)
-    for apex, suffix in apex_claims.items():
-        n = (apex[0], apex[1] - 1) in road_all
-        e = (apex[0] + 1, apex[1]) in road_all
-        s = (apex[0], apex[1] + 1) in road_all
-        w = (apex[0] - 1, apex[1]) in road_all
-        gq = ((not n and not e) + (not e and not s) + (not s and not w) + (not w and not n))
-        if gq == 0:
-            key = "apex-full"
-        elif gq == 1:
-            key = "apex-" + suffix
-        else:
-            key = "nub-" + suffix
-        out.paste(sprite(key + ".png"), (apex[0] * TILE, apex[1] * TILE))
+    for apex in apex_claims:
+        n = int((apex[0], apex[1] - 1) not in road_all)
+        e = int((apex[0] + 1, apex[1]) not in road_all)
+        s = int((apex[0], apex[1] + 1) not in road_all)
+        w = int((apex[0] - 1, apex[1]) not in road_all)
+        out.paste(sprite("fill-%d%d%d%d.png" % (n, e, s, w)), (apex[0] * TILE, apex[1] * TILE))
     out.paste(sprite("finish-tile.png"), (cells[3][0] * TILE, cells[3][1] * TILE))
     out.paste(sprite("start-title.png"), (cells[0][0] * TILE, cells[0][1] * TILE))
 

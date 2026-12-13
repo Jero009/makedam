@@ -102,18 +102,13 @@ def gen_corners():
         for x in range(TILE):
             d = abs(y - (x + 16)) + random.uniform(-1.0, 1.0)
             if d <= HW:
-                # inside the band: makadam, texture mixed so no streak seam
-                src = vp if random.random() < 0.5 else hp
-                px[x, y] = src[x, y]
+                # inside the band: makadam in the orientation of the nearer
+                # connected straight, so corners read like straights
+                px[x, y] = hp[x, y] if x < TILE - y else vp[x, y]
             elif d <= HW + 2.5:
-                # blend edge: grass bleeding into road
-                r = random.random()
-                if r < 0.45:
-                    px[x, y] = grass_speckle()
-                elif r < 0.65:
-                    px[x, y] = random.choice(GRAYS[:3])
-                else:
-                    px[x, y] = (hp if x > y - 16 else vp)[x, y]
+                # blend edge: grass bleeding into the band
+                px[x, y] = grass_speckle() if random.random() < 0.5 \
+                        else (hp[x, y] if x < TILE - y else vp[x, y])
             else:
                 px[x, y] = grass_speckle() if random.random() < 0.12 else GREEN_DARK
 
@@ -224,16 +219,11 @@ def gen_sfx():
 
 
 
-def gen_apex():
-    """Filler tiles for widened corners, textured from the road tiles so
-    fills blend into the band.
-
-    apex-<c>: makadam with a rounded dithered grass quarter-disc in the far
-    corner (for wedges bordering grass on one side). nub-<c>: the inverse,
-    a makadam quarter-disc toward the corner (for wedges still grass on two
-    sides, e.g. hairpin entries). apex-full: solid makadam for wedges fully
-    enclosed by road (notch interiors).
-    """
+def gen_fills():
+    """Wedge fill tiles: continuous makadam extending a corner into its
+    inner wedge. Textured from the road tiles; a dithered grass blend strip
+    runs along each side that faces grass (bitmask order N,E,S,W in the
+    file name), so fills fade into the grass like the straights do."""
     random.seed(23)  # keep the other generators' sequences untouched
 
     vroad = Image.open(os.path.join(ASSETS, "road-straight.png")).convert("RGB")
@@ -247,30 +237,57 @@ def gen_apex():
     def grass_px():
         return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
 
-    def disc_tile(disc_center, disc_grass):
+    def strip_fade(t):
+        return [1.0, 0.7, 0.45, 0.2, 0.05][min(4, t)]
+
+    for n in (0, 1):
+        for e in (0, 1):
+            for s in (0, 1):
+                for w in (0, 1):
+                    im = Image.new("RGB", (TILE, TILE))
+                    px = im.load()
+                    for y in range(TILE):
+                        for x in range(TILE):
+                            px[x, y] = road_px()
+                    if n:
+                        for y in range(5):
+                            for x in range(TILE):
+                                if random.random() < strip_fade(y):
+                                    px[x, y] = grass_px()
+                    if s:
+                        for y in range(TILE - 5, TILE):
+                            for x in range(TILE):
+                                if random.random() < strip_fade(TILE - 1 - y):
+                                    px[x, y] = grass_px()
+                    if w:
+                        for x in range(5):
+                            for y in range(TILE):
+                                if random.random() < strip_fade(x):
+                                    px[x, y] = grass_px()
+                    if e:
+                        for x in range(TILE - 5, TILE):
+                            for y in range(TILE):
+                                if random.random() < strip_fade(TILE - 1 - x):
+                                    px[x, y] = grass_px()
+                    save(im, "fill-%d%d%d%d.png" % (n, e, s, w))
+
+
+def gen_forest():
+    """Dense canopy tiles for the two-tile forest border around the map."""
+    random.seed(31)
+    canopy = [(40, 58, 26), (46, 66, 30), (52, 74, 34), (58, 84, 38)]
+    for variant in (1, 2):
         im = Image.new("RGB", (TILE, TILE))
         px = im.load()
         for y in range(TILE):
             for x in range(TILE):
-                d = math.hypot(x - disc_center[0], y - disc_center[1]) + random.uniform(-0.7, 0.7)
-                near = d < 14.5 or (d < 16.5 and (x + y) % 2 == 0)
-                if near:
-                    px[x, y] = grass_px() if disc_grass else road_px()
-                else:
-                    px[x, y] = road_px() if disc_grass else grass_px()
-        return im
-
-    centers = {"es": (TILE, TILE), "ws": (0, TILE), "wn": (0, 0), "en": (TILE, 0)}
-    for suffix, far in centers.items():
-        save(disc_tile(far, True), "apex-" + suffix + ".png")
-        save(disc_tile(far, False), "nub-" + suffix + ".png")
-
-    full = Image.new("RGB", (TILE, TILE))
-    px = full.load()
-    for y in range(TILE):
-        for x in range(TILE):
-            px[x, y] = road_px()
-    save(full, "apex-full.png")
+                px[x, y] = random.choice(canopy[:2] + canopy)
+        for _ in range(7):  # leaf specks catching a little light
+            x, y = random.randrange(1, TILE - 3), random.randrange(1, TILE - 3)
+            for dx in range(2):
+                for dy in range(2):
+                    px[x + dx, y + dy] = random.choice([(66, 94, 40), (58, 84, 38)])
+        save(im, "forest-%d.png" % variant)
 
 
 def gen_horizontal_road():
@@ -286,5 +303,6 @@ if __name__ == "__main__":
     gen_checkpoint()
     gen_sfx()
     gen_horizontal_road()
-    gen_apex()
-    print("done — start/finish left for hand-drawing")
+    gen_fills()
+    gen_forest()
+    print("done — start/finish generated by tools/gen_gates.py")

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c48ucobgo0i5n"
-path="res://.godot/imported/apex-ws.png-fe59204a6ae3b452b9626fcd77ea2341.ctex"
+uid="uid://dlac8l38ubl7i"
+path="res://.godot/imported/fill-0111.png-bd5a184c809e55fc0c78274c19b893fc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/apex-ws.png"
-dest_files=["res://.godot/imported/apex-ws.png-fe59204a6ae3b452b9626fcd77ea2341.ctex"]
+source_file="res://assets/fill-0111.png"
+dest_files=["res://.godot/imported/fill-0111.png-bd5a184c809e55fc0c78274c19b893fc.ctex"]
 
 [params]
 

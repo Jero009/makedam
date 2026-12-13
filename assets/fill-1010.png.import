@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ca886p3mppupk"
-path="res://.godot/imported/nub-ws.png-b60e5183a82bb36361d89e9b06a9fc76.ctex"
+uid="uid://db8nkub4t4f2f"
+path="res://.godot/imported/fill-1010.png-f23d7393a8cc89492f3b61cf784e0542.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/nub-ws.png"
-dest_files=["res://.godot/imported/nub-ws.png-b60e5183a82bb36361d89e9b06a9fc76.ctex"]
+source_file="res://assets/fill-1010.png"
+dest_files=["res://.godot/imported/fill-1010.png-f23d7393a8cc89492f3b61cf784e0542.ctex"]
 
 [params]
 
