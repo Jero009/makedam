@@ -18,13 +18,19 @@ const LOOP_CORNERS: Array[Vector2i] = [
 	Vector2i(4, 2), Vector2i(6, 2),
 ]
 const N_CHECKPOINTS := 6
-# Decor: kind -> cells ("tree", "rock", "hay", "hay2"). All on grass, all solid.
+# Decor: kind -> cells. Trees/bushes/rocks/hay are solid obstacles; tufts
+# are pure decoration (no collision).
 const DECOR := {
 	"tree": [Vector2i(2, 1), Vector2i(7, 1), Vector2i(13, 1), Vector2i(18, 1),
 			 Vector2i(24, 2), Vector2i(24, 6), Vector2i(24, 10), Vector2i(24, 16),
 			 Vector2i(2, 6), Vector2i(1, 12), Vector2i(2, 17), Vector2i(9, 18),
 			 Vector2i(15, 18), Vector2i(21, 17), Vector2i(12, 15), Vector2i(7, 10),
 			 Vector2i(16, 6), Vector2i(17, 10), Vector2i(8, 3), Vector2i(15, 15)],
+	"bush": [Vector2i(7, 3), Vector2i(12, 3), Vector2i(17, 3), Vector2i(7, 7),
+			 Vector2i(17, 7), Vector2i(3, 4), Vector2i(3, 10), Vector2i(23, 2)],
+	"tuft": [Vector2i(9, 3), Vector2i(2, 2), Vector2i(15, 8), Vector2i(11, 7),
+			 Vector2i(16, 10), Vector2i(6, 12), Vector2i(9, 12), Vector2i(15, 13),
+			 Vector2i(6, 15), Vector2i(12, 17), Vector2i(19, 18), Vector2i(3, 3)],
 	"rock": [Vector2i(11, 5), Vector2i(16, 13), Vector2i(6, 17), Vector2i(1, 8)],
 	"hay": [Vector2i(15, 10), Vector2i(2, 7), Vector2i(16, 16)],
 	"hay2": [Vector2i(19, 15), Vector2i(5, 4)],
@@ -49,6 +55,7 @@ var tilemap: TileMapLayer
 var player: CharacterBody2D
 var sfx: AudioStreamPlayer
 var lap_label: Label
+var hud_best_label: Label
 var speed_label: Label
 var countdown_label: Label
 var toast_label: Label
@@ -56,6 +63,7 @@ var menu_best_label: Label
 var hud_layer: CanvasLayer
 var menu_layer: CanvasLayer
 var pause_layer: CanvasLayer
+var pause_resume_btn: Button
 
 var lap_time := 0.0
 var best_time := 0.0
@@ -186,24 +194,28 @@ func _build_tileset_and_map() -> void:
 
 func _spawn_decor() -> void:
 	var textures := {"tree": "res://assets/tree-1.png", "tree2": "res://assets/tree-2.png",
+					"bush": "res://assets/bush-1.png", "tuft": "res://assets/tuft-1.png",
 					"rock": "res://assets/rock.png", "hay": "res://assets/haybale-1.png",
 					"hay2": "res://assets/hay-shquere-1.png"}
-	var radii := {"tree": 10.0, "rock": 8.0, "hay": 9.0, "hay2": 10.0}
+	var radii := {"tree": 10.0, "bush": 7.0, "tuft": 0.0, "rock": 8.0,
+			"hay": 9.0, "hay2": 10.0}
 	var i := 0
 	for kind in DECOR:
 		for cell in DECOR[kind]:
-			var body := StaticBody2D.new()
-			body.position = Vector2(cell) * TILE + Vector2(TILE, TILE) / 2.0
 			var spr := Sprite2D.new()
+			spr.position = Vector2(cell) * TILE + Vector2(TILE, TILE) / 2.0
 			var tex_name: String = ("tree2" if i % 3 == 1 else "tree") if kind == "tree" else kind
 			spr.texture = load(textures[tex_name])
-			body.add_child(spr)
-			var shape := CollisionShape2D.new()
-			var circle := CircleShape2D.new()
-			circle.radius = radii[kind]
-			shape.shape = circle
-			body.add_child(shape)
-			add_child(body)
+			add_child(spr)
+			if radii[kind] > 0.0:  # radius 0 = decoration only, no collision
+				var body := StaticBody2D.new()
+				body.position = spr.position
+				var shape := CollisionShape2D.new()
+				var circle := CircleShape2D.new()
+				circle.radius = radii[kind]
+				shape.shape = circle
+				body.add_child(shape)
+				add_child(body)
 			i += 1
 
 
@@ -342,11 +354,57 @@ func _physics_process(delta: float) -> void:
 
 
 # ----------------------------------------------------------------------- ui
+# Muted forest palette with a hay-amber accent, matching the hand-drawn art.
+const UI_PANEL := Color(0.055, 0.075, 0.045, 0.94)       # solid cards
+const UI_PANEL_SOFT := Color(0.055, 0.075, 0.045, 0.66)  # translucent HUD cards
+const UI_BORDER := Color(0.42, 0.48, 0.30)
+const UI_TEXT := Color(0.92, 0.90, 0.80)
+const UI_MUTED := Color(0.60, 0.63, 0.50)
+const UI_ACCENT := Color(0.91, 0.76, 0.26)               # hay amber
+const UI_FONT := "res://assets/fonts/PressStart2P-Regular.ttf"
+
+var ui_theme: Theme
+
 
 func _build_ui() -> void:
+	ui_theme = _build_theme()
 	_build_hud_labels()
 	_build_menu()
 	_build_pause()
+
+
+func _build_theme() -> Theme:
+	var t := Theme.new()
+	var font: Font = load(UI_FONT)
+	if font:
+		t.default_font = font
+	t.default_font_size = 8
+	t.set_color("font_color", "Label", UI_TEXT)
+	t.set_stylebox("normal", "Button", _style(UI_PANEL, UI_BORDER, 4, 6))
+	var hover := _style(Color(0.10, 0.14, 0.075, 0.94), UI_BORDER, 4, 6)
+	t.set_stylebox("hover", "Button", hover)
+	t.set_stylebox("pressed", "Button", _style(Color(0.03, 0.045, 0.025, 0.94), UI_BORDER, 4, 6))
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.border_color = UI_ACCENT
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	t.set_stylebox("focus", "Button", focus)
+	t.set_color("font_color", "Button", UI_TEXT)
+	t.set_color("font_hover_color", "Button", UI_ACCENT)
+	t.set_color("font_focus_color", "Button", UI_ACCENT)
+	t.set_color("font_pressed_color", "Button", UI_MUTED)
+	return t
+
+
+func _style(bg: Color, border: Color, radius: int, margin: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.set_content_margin_all(margin)
+	return sb
 
 
 func _build_hud_labels() -> void:
@@ -354,57 +412,98 @@ func _build_hud_labels() -> void:
 	hud_layer.layer = 5
 	hud_layer.visible = false
 	add_child(hud_layer)
-	lap_label = _make_label(14)
-	lap_label.position = Vector2(8, 4)
-	hud_layer.add_child(lap_label)
-	speed_label = _make_label(14)
-	speed_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	speed_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	speed_label.position += Vector2(-8, 6)
-	hud_layer.add_child(speed_label)
-	# countdown and lap toast, stacked dead centre
+	# lap + checkpoint readout, best time on a second muted line
+	lap_label = _make_label(8)
+	hud_best_label = _make_label(8, UI_MUTED)
+	var lap_box := VBoxContainer.new()
+	lap_box.add_theme_constant_override("separation", 4)
+	lap_box.add_child(lap_label)
+	lap_box.add_child(hud_best_label)
+	hud_layer.add_child(_hud_card(lap_box, Vector2(8, 6)))
+	# speed, mirrored top-right
+	speed_label = _make_label(8)
+	hud_layer.add_child(_hud_card(speed_label, Vector2(-8, 6), true))
+	# countdown floats top-centre (clear of the car), lap toast dead centre
+	var top_center := CenterContainer.new()
+	top_center.theme = ui_theme
+	top_center.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	top_center.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	top_center.grow_vertical = Control.GROW_DIRECTION_END
+	top_center.position += Vector2(0, 22)
+	top_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(top_center)
+	countdown_label = _make_label(32, UI_ACCENT)
+	countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	countdown_label.add_theme_color_override("font_outline_color", Color(0.05, 0.075, 0.045, 0.9))
+	countdown_label.add_theme_constant_override("outline_size", 6)
+	countdown_label.visible = false
+	top_center.add_child(countdown_label)
 	var center := CenterContainer.new()
+	center.theme = ui_theme
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(center)
 	var stack := VBoxContainer.new()
 	center.add_child(stack)
-	countdown_label = _make_label(30)
-	countdown_label.add_theme_constant_override("outline_size", 8)
-	countdown_label.visible = false
-	stack.add_child(countdown_label)
-	toast_label = _make_label(18)
+	toast_label = _make_label(16, UI_ACCENT)
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	toast_label.add_theme_constant_override("outline_size", 4)
 	toast_label.visible = false
 	stack.add_child(toast_label)
+
+
+func _hud_card(content: Control, pos: Vector2, right := false) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.theme = ui_theme
+	card.add_theme_stylebox_override("panel", _style(UI_PANEL_SOFT, UI_BORDER, 4, 6))
+	if right:
+		card.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		card.position += pos
+	else:
+		card.position = pos
+	card.add_child(content)
+	return card
 
 
 func _build_menu() -> void:
 	menu_layer = CanvasLayer.new()
 	menu_layer.layer = 10
 	add_child(menu_layer)
-	_make_dim(menu_layer, 0.88)
+	_make_dim(menu_layer, 0.86)
 	var center := CenterContainer.new()
+	center.theme = ui_theme
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	menu_layer.add_child(center)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _style(UI_PANEL, UI_BORDER, 8, 16))
+	center.add_child(card)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(box)
-	var title := _make_label(40)
+	card.add_child(box)
+	var title := _make_label(24, UI_ACCENT)
 	title.text = "MAKEDAM"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	var subtitle := _make_label(8, UI_MUTED)
+	subtitle.text = "TOP-DOWN RALLY"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(subtitle)
 	box.add_child(_menu_sprites())
 	var start_btn := _menu_button("START", _start_race)
 	box.add_child(start_btn)
 	if not OS.has_feature("web"):
 		box.add_child(_menu_button("QUIT", func() -> void: get_tree().quit()))
-	menu_best_label = _make_label(12)
+	menu_best_label = _make_label(8, UI_MUTED)
 	menu_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(menu_best_label)
-	var controls := _make_label(10)
-	controls.text = "WASD/arrows drive   SPACE handbrake   R restart   ESC pause"
-	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(controls)
+	for line in ["WASD/ARROWS DRIVE   SPACE HANDBRAKE", "R RESTART   ESC PAUSE"]:
+		var hint := _make_label(8, UI_MUTED)
+		hint.text = line
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(hint)
 	start_btn.grab_focus()  # keyboard: Enter starts the race
 
 
@@ -415,16 +514,22 @@ func _build_pause() -> void:
 	add_child(pause_layer)
 	_make_dim(pause_layer, 0.6)
 	var center := CenterContainer.new()
+	center.theme = ui_theme
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pause_layer.add_child(center)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _style(UI_PANEL, UI_BORDER, 8, 16))
+	center.add_child(card)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(box)
-	var title := _make_label(24)
+	card.add_child(box)
+	var title := _make_label(16, UI_ACCENT)
 	title.text = "PAUSED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	box.add_child(_menu_button("RESUME", _toggle_pause))
+	pause_resume_btn = _menu_button("RESUME", _toggle_pause)
+	box.add_child(pause_resume_btn)
 	box.add_child(_menu_button("RESTART", func() -> void:
 		get_tree().paused = false
 		pause_layer.visible = false
@@ -451,17 +556,17 @@ func _menu_sprites() -> HBoxContainer:
 	return row
 
 
-func _make_label(size: int) -> Label:
+func _make_label(size: int, color: Color = UI_TEXT) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 4)
+	l.add_theme_color_override("font_color", color)
 	return l
 
 
 func _menu_button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.custom_minimum_size = Vector2(200, 0)
 	b.add_theme_font_size_override("font_size", 16)
 	b.pressed.connect(cb)
 	return b
@@ -512,6 +617,8 @@ func _toggle_pause() -> void:
 	var p := not get_tree().paused
 	get_tree().paused = p
 	pause_layer.visible = p
+	if p:
+		pause_resume_btn.grab_focus()  # keyboard: Enter resumes
 
 
 func _toast(text: String) -> void:
@@ -521,9 +628,10 @@ func _toast(text: String) -> void:
 
 
 func _update_hud() -> void:
-	var best := ("  BEST %s" % _fmt(best_time)) if best_time > 0.0 else ""
-	lap_label.text = "LAP %s   CP %d/%d%s" % [_fmt(lap_time), next_checkpoint, N_CHECKPOINTS, best]
-	speed_label.text = "%d km/h" % int(player.velocity.length() * 0.6)
+	lap_label.text = "LAP %s   CP %d/%d" % [_fmt(lap_time), next_checkpoint, N_CHECKPOINTS]
+	hud_best_label.text = "BEST %s" % _fmt(best_time) if best_time > 0.0 else ""
+	hud_best_label.visible = best_time > 0.0
+	speed_label.text = "%d KM/H" % int(player.velocity.length() * 0.6)
 	# mark the next checkpoint flag (FR2.2): active bright, others dimmed
 	for i in range(checkpoint_flags.size()):
 		checkpoint_flags[i].modulate = Color(1, 1, 1) if i + 1 == next_checkpoint else Color(0.45, 0.45, 0.45)

@@ -120,7 +120,8 @@ def main():
     print("haybales on turns:", hay_count)
 
     # decor, same order/alternation as _spawn_decor (trees alternate via i % 3)
-    tex_for = {"tree": "tree-1.png", "tree2": "tree-2.png", "rock": "rock.png",
+    tex_for = {"tree": "tree-1.png", "tree2": "tree-2.png", "bush": "bush-1.png",
+               "tuft": "tuft-1.png", "rock": "rock.png",
                "hay": "haybale-1.png", "hay2": "hay-shquere-1.png"}
     i = 0
     for kind in decor:
