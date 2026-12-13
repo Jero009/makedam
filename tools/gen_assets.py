@@ -18,8 +18,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
 SFX = os.path.join(ASSETS, "sfx")
 TILE = 32  # road tiles are 32x32 (2x2 of the 16px grid)
-
-random.seed(11)
+random.seed(11)  # grass/sand run first; later generators reseed themselves
+# so their output stays byte-stable no matter which other generators change
 
 # ---- palette (extracted from existing art) ----
 GREEN_DARK = (75, 105, 47)
@@ -86,6 +86,7 @@ def gen_sand():
 
 # ---- road corners: 45-degree diagonal makadam band ----
 def gen_corners():
+    random.seed(12)
     vroad = Image.open(os.path.join(ASSETS, "road-straight.png")).convert("RGB")
     hroad = vroad.transpose(Image.ROTATE_90)
     vp, hp = vroad.load(), hroad.load()
@@ -124,6 +125,7 @@ def gen_corners():
 
 # ---- rock (obstacle) ----
 def gen_rock():
+    random.seed(13)
     w, h = 24, 20
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     px = im.load()
@@ -146,6 +148,7 @@ def gen_rock():
 
 # ---- checkpoint flag ----
 def gen_checkpoint():
+    random.seed(14)
     mid, dark = car_palette()
     w, h = 16, 24
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -176,6 +179,7 @@ def write_wav(name, samples, rate=22050):
 
 
 def gen_sfx():
+    random.seed(15)
     rate = 22050
 
     # engine loop: 1.0s, integer-cycle partials so the loop is seamless
@@ -221,9 +225,11 @@ def gen_sfx():
 
 def gen_fills():
     """Wedge fill tiles: continuous makadam extending a corner into its
-    inner wedge. Textured from the road tiles; a dithered grass blend strip
-    runs along each side that faces grass (bitmask order N,E,S,W in the
-    file name), so fills fade into the grass like the straights do."""
+    inner wedge. Each of the four sides gets a treatment by what lies
+    beyond it (state digit in the file name, order N,E,S,W):
+      0 = another fill: plain makadam, seamless
+      1 = road tile: soft grass fade covering the road piece's baked edge
+      2 = grass/forest: strong grass fade, like the straight's edge."""
     random.seed(23)  # keep the other generators' sequences untouched
 
     vroad = Image.open(os.path.join(ASSETS, "road-straight.png")).convert("RGB")
@@ -237,56 +243,72 @@ def gen_fills():
     def grass_px():
         return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
 
-    def strip_fade(t):
-        return [1.0, 0.7, 0.45, 0.2, 0.05][min(4, t)]
+    FADES = {0: None, 1: [0.55, 0.28, 0.12, 0.04, 0.0], 2: [1.0, 0.7, 0.45, 0.2, 0.05]}
 
-    for n in (0, 1):
-        for e in (0, 1):
-            for s in (0, 1):
-                for w in (0, 1):
+    def fade(px, side, states):
+        p = FADES[states[side]]
+        if not p:
+            return
+        for t in range(5):
+            for o in range(TILE):
+                if random.random() < p[t]:
+                    if side == 0:
+                        px[o, t] = grass_px()
+                    elif side == 1:
+                        px[TILE - 1 - t, o] = grass_px()
+                    elif side == 2:
+                        px[o, TILE - 1 - t] = grass_px()
+                    else:
+                        px[t, o] = grass_px()
+
+    for n in range(3):
+        for e in range(3):
+            for s in range(3):
+                for w in range(3):
                     im = Image.new("RGB", (TILE, TILE))
                     px = im.load()
                     for y in range(TILE):
                         for x in range(TILE):
                             px[x, y] = road_px()
-                    if n:
-                        for y in range(5):
-                            for x in range(TILE):
-                                if random.random() < strip_fade(y):
-                                    px[x, y] = grass_px()
-                    if s:
-                        for y in range(TILE - 5, TILE):
-                            for x in range(TILE):
-                                if random.random() < strip_fade(TILE - 1 - y):
-                                    px[x, y] = grass_px()
-                    if w:
-                        for x in range(5):
-                            for y in range(TILE):
-                                if random.random() < strip_fade(x):
-                                    px[x, y] = grass_px()
-                    if e:
-                        for x in range(TILE - 5, TILE):
-                            for y in range(TILE):
-                                if random.random() < strip_fade(TILE - 1 - x):
-                                    px[x, y] = grass_px()
+                    states = {0: n, 1: e, 2: s, 3: w}
+                    for side in range(4):
+                        fade(px, side, states)
                     save(im, "fill-%d%d%d%d.png" % (n, e, s, w))
 
 
 def gen_forest():
-    """Dense canopy tiles for the two-tile forest border around the map."""
+    """Canopy tiles for the forest border: four overlapping tree crowns per
+    tile so the ring reads as dense treetops, not flat noise."""
     random.seed(31)
-    canopy = [(40, 58, 26), (46, 66, 30), (52, 74, 34), (58, 84, 38)]
+    base = [(40, 58, 26), (46, 66, 30)]
+    rim = (34, 48, 22)
+    crown = [(52, 74, 34), (58, 84, 38), (66, 94, 40)]
     for variant in (1, 2):
         im = Image.new("RGB", (TILE, TILE))
         px = im.load()
         for y in range(TILE):
             for x in range(TILE):
-                px[x, y] = random.choice(canopy[:2] + canopy)
-        for _ in range(7):  # leaf specks catching a little light
-            x, y = random.randrange(1, TILE - 3), random.randrange(1, TILE - 3)
-            for dx in range(2):
-                for dy in range(2):
-                    px[x + dx, y + dy] = random.choice([(66, 94, 40), (58, 84, 38)])
+                px[x, y] = random.choice(base)
+        spots = [(8, 8), (24, 6), (10, 24), (26, 22)]
+        if variant == 2:
+            spots = [(14, 10), (26, 18), (6, 22), (22, 28)]
+        for cx, cy in spots:
+            r = 9 + random.randint(0, 2)
+            for y in range(TILE):
+                for x in range(TILE):
+                    d = math.hypot(x - cx, y - cy) + random.uniform(-0.8, 0.8)
+                    if d > r:
+                        continue
+                    if d > r - 1.2:
+                        px[x, y] = rim
+                    else:
+                        t = ((x - cx) + (y - cy)) / (2.0 * r)
+                        px[x, y] = random.choice(crown) if t < 0.3 else \
+                                (crown[0] if t < 0.6 else base[1])
+        for _ in range(10):  # light flecks
+            x, y = random.randrange(TILE), random.randrange(TILE)
+            if random.random() < 0.5:
+                px[x, y] = random.choice(crown)
         save(im, "forest-%d.png" % variant)
 
 

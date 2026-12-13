@@ -40,6 +40,9 @@ const DECOR := {
 const SAND_CELLS := [Vector2i(14, 4), Vector2i(15, 4), Vector2i(13, 5), Vector2i(14, 5),
 					 Vector2i(15, 5), Vector2i(14, 6),
 					 Vector2i(22, 13), Vector2i(23, 13), Vector2i(22, 14), Vector2i(23, 14)]
+# Wedge cells beyond the automatic corner fills: pockets where the swept
+# makadam must reach the far band (notch east side, hairpin west, S south).
+const WIDE_CELLS := [Vector2i(22, 5), Vector2i(22, 6), Vector2i(4, 8), Vector2i(11, 11)]
 # Haybale arc per corner type: three bales swept around the bend's outer
 # rim, from the inner corner point (tile-local px) between angles a0/a1
 # (degrees; screen coords, 0 = east, 90 = south).
@@ -82,10 +85,14 @@ var racing := false          # true once the start countdown finished
 var countdown := 0.0         # >0 counts down to the start; shows GO! until -0.8
 var toast_time := 0.0
 var hay_turn_count := 0
+var fill_claims := {}        # wedge cells claimed by corner widening
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS  # keep handling Esc while paused
+	# beyond the forest ring the clear colour is canopy, so no grey void
+	# can show even if the view ever escapes the map
+	RenderingServer.set_default_clear_color(Color(0.157, 0.227, 0.102))
 	_setup_input()
 	_build_loop()
 	_build_tileset_and_map()
@@ -167,10 +174,10 @@ func _build_tileset_and_map() -> void:
 		"grass-2": "res://assets/grass-2.png",
 		"sand": "res://assets/sand.png",
 	}
-	for n in 2:
-		for e in 2:
-			for s in 2:
-				for w in 2:
+	for n in range(3):
+		for e in range(3):
+			for s in range(3):
+				for w in range(3):
 					var key := "fill-%d%d%d%d" % [n, e, s, w]
 					paths[key] = "res://assets/" + key + ".png"
 	var idx := 0
@@ -206,7 +213,9 @@ func _build_tileset_and_map() -> void:
 	# widen every corner into its inner wedge so bends drive big and open.
 	# Each wedge gets a fill tile with dithered grass strips on whichever of
 	# its sides face grass, so fills fade out gradually like the straights.
-	var fill_claims := {}
+	fill_claims.clear()
+	for cell in WIDE_CELLS:
+		fill_claims[cell] = true
 	for cell in loop_cells:
 		var name := _tile_name_for(cell)
 		if CORNER_INNER.has(name):
@@ -217,10 +226,10 @@ func _build_tileset_and_map() -> void:
 		road_set[apex] = true
 	for apex: Vector2i in fill_claims:
 		var key := "fill-%d%d%d%d" % [
-				int(not road_set.has(apex + Vector2i(0, -1))),
-				int(not road_set.has(apex + Vector2i(1, 0))),
-				int(not road_set.has(apex + Vector2i(0, 1))),
-				int(not road_set.has(apex + Vector2i(-1, 0)))]
+				_fill_side_state(apex + Vector2i(0, -1)),
+				_fill_side_state(apex + Vector2i(1, 0)),
+				_fill_side_state(apex + Vector2i(0, 1)),
+				_fill_side_state(apex + Vector2i(-1, 0))]
 		tilemap.set_cell(apex, source_ids[key], Vector2i.ZERO)
 	# the forest border bounds the map
 	var bounds := StaticBody2D.new()
@@ -233,6 +242,14 @@ func _build_tileset_and_map() -> void:
 		shape.position = rect.position + rect.size / 2.0
 		bounds.add_child(shape)
 	add_child(bounds)
+
+
+func _fill_side_state(pos: Vector2i) -> int:
+	# 0 = another wedge fill (plain makadam, seamless), 1 = road tile
+	# (soft fade covering its baked grass edge), 2 = grass/forest (strong)
+	if fill_claims.has(pos):
+		return 0
+	return 1 if road_set.has(pos) else 2
 
 
 func _spawn_decor() -> void:
@@ -338,6 +355,11 @@ func _spawn_player() -> void:
 	cam.zoom = Vector2(2, 2)
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 8.0
+	# never show past the forest border
+	cam.limit_left = 0
+	cam.limit_top = 0
+	cam.limit_right = 26 * TILE
+	cam.limit_bottom = 20 * TILE
 	player.add_child(cam)
 	# keep the car off the trees/rocks/hay
 	player.collision_layer = 1

@@ -120,10 +120,14 @@ def main():
             apex_claims.setdefault(apex, True)
     road_all = cs | set(apex_claims)
     for apex in apex_claims:
-        n = int((apex[0], apex[1] - 1) not in road_all)
-        e = int((apex[0] + 1, apex[1]) not in road_all)
-        s = int((apex[0], apex[1] + 1) not in road_all)
-        w = int((apex[0] - 1, apex[1]) not in road_all)
+        def state(pos):
+            if pos in apex_claims:
+                return 0
+            return 1 if pos in road_all else 2
+        n = state((apex[0], apex[1] - 1))
+        e = state((apex[0] + 1, apex[1]))
+        s = state((apex[0], apex[1] + 1))
+        w = state((apex[0] - 1, apex[1]))
         out.paste(sprite("fill-%d%d%d%d.png" % (n, e, s, w)), (apex[0] * TILE, apex[1] * TILE))
     out.paste(sprite("finish-tile.png"), (cells[0][0] * TILE, cells[0][1] * TILE))
     out.paste(sprite("start-title.png"), (cells[3][0] * TILE, cells[3][1] * TILE))
