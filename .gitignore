@@ -2,3 +2,5 @@
 .godot/
 /android/
 __pycache__/
+# web deploy build context (Godot + templates downloaded by hand, see deploy/Dockerfile)
+/dist/
