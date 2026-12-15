@@ -241,6 +241,8 @@ def gen_fills():
     # clean band columns/rows only: skip the baked grass edges and the
     # dirt patch, so fills match the band tone exactly
     clean = list(range(2, 13)) + list(range(20, 30))
+    # the band's occasional dark and light flecks
+    specks = [(79, 77, 77), (110, 106, 106)]
 
     def grass_px():
         return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
@@ -269,14 +271,23 @@ def gen_fills():
                 for w in (0, 2):
                     im = Image.new("RGB", (TILE, TILE))
                     px = im.load()
-                    # continue the streaks of a horizontal band (same rows)
-                    # or a vertical band (same columns)
+                    # continue the streaks of a horizontal band (rows mixed
+                    # with their neighbours so no hard stripe forms) or a
+                    # vertical band (same columns), plus rare band flecks
                     horiz = n == 0 or s == 0
                     vert = e == 0 or w == 0
                     for y in range(TILE):
                         for x in range(TILE):
-                            px[x, y] = hr[random.choice(clean), y] if horiz or not vert \
-                                    else vr[x, random.choice(clean)]
+                            if horiz or not vert:
+                                yy = min(TILE - 1, max(0, y + random.choice([-1, 0, 0, 0, 1])))
+                                px[x, y] = hr[random.choice(clean), yy]
+                            else:
+                                xx = min(TILE - 1, max(0, x + random.choice([-1, 0, 0, 0, 1])))
+                                px[x, y] = vr[xx, random.choice(clean)]
+                    for y in range(TILE):
+                        for x in range(TILE):
+                            if random.random() < 0.05:
+                                px[x, y] = random.choice(specks)
                     states = {0: n, 1: e, 2: s, 3: w}
                     for side in range(4):
                         if states[side] == 2:
