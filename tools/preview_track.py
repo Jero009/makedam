@@ -104,8 +104,10 @@ def main():
     for y in range(GRID_H):
         for x in range(GRID_W):
             name = "sand" if (x, y) in sand else ("grass-2" if (x * 928371 + y * 123457) % 100 < 14 else "grass-1")
-            if x <= 1 or y <= 1 or x >= 24 or y >= 18:
-                name = "forest-1" if (x * 7 + y * 13) % 2 == 0 else "forest-2"
+            if x <= 0 or y <= 0 or x >= 25 or y >= 19:
+                name = "forest-%d%d%d%d.png" % (int(y >= 19), int(x >= 25), int(y <= 0), int(x <= 0))
+                out.paste(sprite(name), (x * TILE, y * TILE))
+                continue
             out.paste(sprite(name + ".png"), (x * TILE, y * TILE))
     for cell in cells:
         out.paste(sprite(tile_name(cell, cs) + ".png"), (cell[0] * TILE, cell[1] * TILE))
@@ -120,14 +122,10 @@ def main():
             apex_claims.setdefault(apex, True)
     road_all = cs | set(apex_claims)
     for apex in apex_claims:
-        def state(pos):
-            if pos in apex_claims:
-                return 0
-            return 1 if pos in road_all else 2
-        n = state((apex[0], apex[1] - 1))
-        e = state((apex[0] + 1, apex[1]))
-        s = state((apex[0], apex[1] + 1))
-        w = state((apex[0] - 1, apex[1]))
+        n = 0 if (apex[0], apex[1] - 1) in road_all else 2
+        e = 0 if (apex[0] + 1, apex[1]) in road_all else 2
+        s = 0 if (apex[0], apex[1] + 1) in road_all else 2
+        w = 0 if (apex[0] - 1, apex[1]) in road_all else 2
         out.paste(sprite("fill-%d%d%d%d.png" % (n, e, s, w)), (apex[0] * TILE, apex[1] * TILE))
     out.paste(sprite("finish-tile.png"), (cells[0][0] * TILE, cells[0][1] * TILE))
     out.paste(sprite("start-title.png"), (cells[3][0] * TILE, cells[3][1] * TILE))

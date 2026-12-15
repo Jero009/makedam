@@ -168,17 +168,21 @@ func _build_tileset_and_map() -> void:
 		"road-corner-en": "res://assets/road-corner-en.png",
 		"finish": "res://assets/finish-tile.png",
 		"start": "res://assets/start-title.png",
-		"forest-1": "res://assets/forest-1.png",
-		"forest-2": "res://assets/forest-2.png",
 		"grass-1": "res://assets/grass-1.png",
 		"grass-2": "res://assets/grass-2.png",
 		"sand": "res://assets/sand.png",
 	}
-	for n in range(3):
-		for e in range(3):
-			for s in range(3):
-				for w in range(3):
+	for n in [0, 2]:
+		for e in [0, 2]:
+			for s in [0, 2]:
+				for w in [0, 2]:
 					var key := "fill-%d%d%d%d" % [n, e, s, w]
+					paths[key] = "res://assets/" + key + ".png"
+	for n in [0, 1]:
+		for e in [0, 1]:
+			for s in [0, 1]:
+				for w in [0, 1]:
+					var key := "forest-%d%d%d%d" % [n, e, s, w]
 					paths[key] = "res://assets/" + key + ".png"
 	var idx := 0
 	for name in paths:
@@ -194,12 +198,13 @@ func _build_tileset_and_map() -> void:
 	add_child(tilemap)
 
 	# grass/sand everywhere under the track (hashed pick avoids visible
-	# stripes); the outer two tiles are a solid forest border
+	# stripes); the outermost tiles are the forest border, fading toward
+	# the map interior on their inner side
 	for y in range(20):
 		for x in range(26):
 			var name := "sand" if Vector2i(x, y) in SAND_CELLS else ("grass-2" if (x * 928371 + y * 123457) % 100 < 14 else "grass-1")
-			if x <= 1 or y <= 1 or x >= 24 or y >= 18:
-				name = "forest-1" if (x * 7 + y * 13) % 2 == 0 else "forest-2"
+			if x <= 0 or y <= 0 or x >= 25 or y >= 19:
+				name = "forest-%d%d%d%d" % [int(y >= 19), int(x >= 25), int(y <= 0), int(x <= 0)]
 			tilemap.set_cell(Vector2i(x, y), source_ids[name], Vector2i.ZERO)
 	# track tiles
 	for cell in loop_cells:
@@ -226,15 +231,15 @@ func _build_tileset_and_map() -> void:
 		road_set[apex] = true
 	for apex: Vector2i in fill_claims:
 		var key := "fill-%d%d%d%d" % [
-				_fill_side_state(apex + Vector2i(0, -1)),
-				_fill_side_state(apex + Vector2i(1, 0)),
-				_fill_side_state(apex + Vector2i(0, 1)),
-				_fill_side_state(apex + Vector2i(-1, 0))]
+				0 if road_set.has(apex + Vector2i(0, -1)) else 2,
+				0 if road_set.has(apex + Vector2i(1, 0)) else 2,
+				0 if road_set.has(apex + Vector2i(0, 1)) else 2,
+				0 if road_set.has(apex + Vector2i(-1, 0)) else 2]
 		tilemap.set_cell(apex, source_ids[key], Vector2i.ZERO)
 	# the forest border bounds the map
 	var bounds := StaticBody2D.new()
-	for rect: Rect2 in [Rect2(-64, -64, 896, 128), Rect2(-64, 576, 896, 128),
-			Rect2(-64, -64, 128, 768), Rect2(768, -64, 128, 768)]:
+	for rect: Rect2 in [Rect2(-64, -64, 896, 96), Rect2(-64, 608, 896, 96),
+			Rect2(-64, -64, 96, 768), Rect2(800, -64, 96, 768)]:
 		var shape := CollisionShape2D.new()
 		var box := RectangleShape2D.new()
 		box.size = rect.size
@@ -242,14 +247,6 @@ func _build_tileset_and_map() -> void:
 		shape.position = rect.position + rect.size / 2.0
 		bounds.add_child(shape)
 	add_child(bounds)
-
-
-func _fill_side_state(pos: Vector2i) -> int:
-	# 0 = another wedge fill (plain makadam, seamless), 1 = road tile
-	# (soft fade covering its baked grass edge), 2 = grass/forest (strong)
-	if fill_claims.has(pos):
-		return 0
-	return 1 if road_set.has(pos) else 2
 
 
 func _spawn_decor() -> void:
