@@ -228,19 +228,19 @@ def gen_sfx():
 
 
 def gen_fills():
-    """Wedge fill tiles: continuous makadam extending a corner into its
-    inner wedge. Per-side treatment (state digit in the file name, order
-    N,E,S,W): 0 = road tile or another fill (plain makadam, the road's own
-    dithered edge blends), 2 = grass/forest (strong grass fade)."""
+    """Wedge fill tiles: makadam that continues the adjacent band's grain
+    into the inner wedge. Per-side treatment (state digit in the file name,
+    order N,E,S,W): 0 = road tile or another fill (plain, seamless), 2 =
+    grass/forest (strong grass fade). Grain follows the road neighbours:
+    horizontal when the band above/below connects, vertical otherwise."""
     random.seed(23)  # keep the other generators' sequences untouched
 
     vroad = Image.open(os.path.join(ASSETS, "road-straight.png")).convert("RGB")
     hroad = vroad.transpose(Image.ROTATE_90)
-    vp, hp = vroad.load(), hroad.load()
-
-    def road_px():
-        src = vp if random.random() < 0.5 else hp
-        return src[random.randrange(TILE), random.randrange(TILE)]
+    hr, vr = hroad.load(), vroad.load()
+    # clean band columns/rows only: skip the baked grass edges and the
+    # dirt patch, so fills match the band tone exactly
+    clean = list(range(2, 13)) + list(range(20, 30))
 
     def grass_px():
         return random.choice([GREEN_DARK, GREEN_DARK, GREEN_DARK, GREEN_LIGHT])
@@ -248,9 +248,12 @@ def gen_fills():
     fade_p = [1.0, 0.7, 0.45, 0.2, 0.05]
 
     def fade(px, side):
+        # per-row/column wobble so the boundary meanders organically
+        wobble = [random.randint(-1, 2) for _ in range(TILE)]
         for t in range(5):
             for o in range(TILE):
-                if random.random() < fade_p[t]:
+                i = min(4, max(0, t + wobble[o]))
+                if random.random() < fade_p[i]:
                     if side == 0:
                         px[o, t] = grass_px()
                     elif side == 1:
@@ -266,9 +269,14 @@ def gen_fills():
                 for w in (0, 2):
                     im = Image.new("RGB", (TILE, TILE))
                     px = im.load()
+                    # continue the streaks of a horizontal band (same rows)
+                    # or a vertical band (same columns)
+                    horiz = n == 0 or s == 0
+                    vert = e == 0 or w == 0
                     for y in range(TILE):
                         for x in range(TILE):
-                            px[x, y] = road_px()
+                            px[x, y] = hr[random.choice(clean), y] if horiz or not vert \
+                                    else vr[x, random.choice(clean)]
                     states = {0: n, 1: e, 2: s, 3: w}
                     for side in range(4):
                         if states[side] == 2:
